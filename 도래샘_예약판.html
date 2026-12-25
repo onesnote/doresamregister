@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>도래샘 예약판</title>
+<style>
+:root{color-scheme:dark;--board:#1f4a3a;--chalk:#f4f7f2;--line:#ffffff40;--yellow:#ffe27a;--pink:#ffb3a7;--wood:#8a5a34}
+*{box-sizing:border-box}
+body{margin:0;background:var(--board);color:var(--chalk);font:20px/1.4 "Apple SD Gothic Neo","Malgun Gothic",sans-serif;padding:12px;border:10px solid var(--wood);min-height:100vh}
+h1{font-size:30px;margin:0 0 10px}
+button,input,select{font:inherit;border-radius:8px;padding:10px 14px}
+button{background:none;color:var(--chalk);border:2px solid var(--chalk);cursor:pointer}
+.main{background:var(--yellow);color:#222;border-color:var(--yellow);font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.wrap{overflow:auto;max-height:70vh}
+::-webkit-scrollbar{width:32px;height:32px}
+::-webkit-scrollbar-track{background:#0005}
+::-webkit-scrollbar-thumb{background:var(--yellow);border-radius:16px;border:4px solid var(--board);min-height:60px;min-width:60px}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:auto;scrollbar-color:var(--yellow) #0005}}
+tr:first-child th{position:sticky;top:0;background:var(--board)}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--line);padding:4px;text-align:center;min-width:110px;height:64px}
+th:first-child{min-width:90px}
+th button,td button{border:0;width:100%;min-height:56px;padding:2px}
+td button.booked{background:var(--yellow);color:#222;font-weight:700}
+td button.unpaid{background:var(--pink)}
+tr.today th{color:var(--yellow);font-size:23px}
+.sun{color:var(--pink)}
+dialog{background:#fff;color:#222;border:0;border-radius:12px;width:min(92vw,420px)}
+dialog::backdrop{background:#000a}
+label{display:block;margin-bottom:8px}
+dialog input,dialog select{width:100%;border:2px solid #888}
+dialog button{color:#222;border-color:#888}
+dialog .main{border-color:#c9a800}
+#err{color:#b00020}
+#rooms label{border:2px solid #888;border-radius:8px;padding:8px}
+#rooms input{width:24px;height:24px;vertical-align:middle}
+html,body{height:100%}
+body{display:flex;flex-direction:column;min-height:0;height:100dvh;overflow:hidden;padding:6px;border-width:6px}
+body>h1,body>p{display:none}
+body>.bar{flex:none;margin-bottom:6px}
+body>.bar button{padding:6px 10px}
+.wrap{flex:1;min-height:0;max-height:none}
+table{height:100%;table-layout:fixed}
+th,td{min-width:0;height:auto;padding:0;font-size:clamp(13px,2.3vh,22px);overflow:hidden}
+th:first-child{width:15%;min-width:0}
+th button,td button{min-height:0;height:100%;padding:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;line-height:1.1}
+th button,td button{height:4.4vh}
+tr.today th{font-size:clamp(14px,2.5vh,24px)}
+dialog{max-height:95dvh;overflow:auto}
+#sky{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:5}
+#sky span{position:absolute;top:-30px;opacity:.6;animation:fall linear infinite}
+@keyframes fall{to{transform:translate(40px,110vh) rotate(360deg)}}
+</style>
+</head>
+<body>
+<h1>도래샘 예약판</h1>
+<div class="bar">
+  <button id="prev">◀ 지난주</button><button id="now">오늘</button><button id="next">다음 주 ▶</button>
+  <button id="add" class="main">+ 손님 적기</button>
+  <button id="more">칸 늘리기</button><button id="ai">손님 얼마나 올까?</button><button id="save">예약 따로 담아 두기</button><button id="load">담아 둔 것 꺼내기</button>
+  <input type="file" id="file" accept=".json" hidden>
+  <button id="full">전체화면</button><button id="anim">그림 움직임 끄기</button>
+</div>
+<div class="wrap"><table id="board"></table></div>
+<p>빈칸을 누르면 예약을 적어요. 노란 칸은 돈을 받은 손님, 분홍 칸은 아직 안 받은 손님이에요. 이름은 위 칸을 눌러 바꿔요.</p>
+<div id="sky" aria-hidden="true"></div>
+<dialog id="dlg">
+<form id="form">
+  <p>어디 (단체는 여러 곳을 눌러 고르세요)</p>
+  <div class="bar" id="rooms"></div>
+  <label>들어오는 날 <input type="date" id="start" required></label>
+  <label>나가는 날 <input type="date" id="end" required></label>
+  <label>손님 이름 (단체는 학교나 모임 이름) <input id="name" required></label>
+  <label>전화번호 <input id="phone" type="tel"></label>
+  <label>몇 분 (단체는 모두 합쳐서) <input id="people" type="number" min="1"></label>
+  <label>돈 <select id="paid"><option value="">아직 안 받음</option><option value="1">받았음</option></select></label>
+  <label>적어 둘 말 <input id="memo"></label>
+  <p id="err"></p>
+  <div class="bar"><button class="main">적어 두기</button><button type="button" id="close">닫기</button><button type="button" id="del">손님 지우기</button></div>
+</form>
+</dialog>
+
+<dialog id="aidlg">
+  <label>AI 열쇠 글자 (가족이 넣어 주세요) <input id="key" type="password" autocomplete="off"></label>
+  <label>AI 이름 (그대로 두세요) <input id="model" value="gpt-6-luna"></label>
+  <p>날마다 찬 곳의 수와 손님 수만 AI 회사(OpenAI)에 보내요. 이름, 전화번호, 적어 둔 말은 안 보내요. 누를 때마다 돈이 나갈 수 있어요.</p>
+  <div class="bar"><button id="run" class="main">두 주 동안 짐작해 보기</button><button id="aiclose">닫기</button></div>
+  <p id="out" style="white-space:pre-wrap"></p>
+</dialog>
+<script>
+const $=id=>document.getElementById(id), KEY='doraesaem';
+let data={rooms:['D동','C동','A동','연회장 1','연회장 2','연회장 3','세미나실'],list:[]}, editing=null, offset=0;
+try{data=JSON.parse(localStorage.getItem(KEY))||data}catch(e){}
+if(!data.list.length)data.rooms=['D동','C동','A동','연회장 1','연회장 2','연회장 3','세미나실'];
+function store(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('적어 둔 것이 남지 않아요. 가족에게 알려 주세요.')}}
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const plus=(s,n)=>{const d=new Date(s+'T12:00');d.setDate(d.getDate()+n);return iso(d)};
+const find=(r,day)=>data.list.find(b=>b.room===r&&b.start<=day&&day<plus(b.start,b.nights));
+function el(tag,text,fn,cls){const e=document.createElement(tag);e.textContent=text;if(fn)e.onclick=fn;if(cls)e.className=cls;return e}
+const season=day=>{const m=+day.slice(5,7);return m<3||m>11?{icon:'❄️',fall:'❄'}:m<6?{icon:'🌸',fall:'🌸'}:m<9?{icon:'☀️',fall:'💧'}:{icon:'🍁',fall:'🍁'}};
+let shown='', moving=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+function sky(){
+  const f=season(plus(iso(new Date()),offset)).fall, key=moving?f:'';
+  $('anim').textContent=moving?'그림 움직임 끄기':'그림 움직임 켜기';
+  if(key===shown)return; shown=key; $('sky').textContent='';
+  if(key)for(let i=0;i<30;i++){const e=el('span',f),t=7+Math.random()*8;
+    e.style.cssText=`left:${Math.random()*100}%;font-size:${12+Math.random()*14}px;animation-duration:${t}s;animation-delay:${-Math.random()*t}s`;
+    $('sky').append(e)}
+}
+function draw(){
+  sky();
+  const t=$('board');t.textContent='';
+  const head=t.insertRow();head.append(el('th','날짜'));
+  data.rooms.forEach((n,i)=>{const th=el('th','');th.append(el('button',n,()=>{const v=prompt('이름',n);if(v&&v.trim()){data.rooms[i]=v.trim();store();draw()}}));head.append(th)});
+  const today=iso(new Date());
+  for(let i=0;i<14;i++){
+    const day=plus(today,offset+i), d=new Date(day+'T12:00'), tr=t.insertRow();
+    if(day===today)tr.className='today';
+    tr.append(el('th',`${d.getMonth()+1}/${d.getDate()} (${'일월화수목금토'[d.getDay()]}) ${season(day).icon}`,null,d.getDay()?'':'sun'));
+    data.rooms.forEach((_,r)=>{
+      const b=find(r,day);
+      tr.insertCell().append(el('button',b?b.name+(b.people?` ${b.people}명`:''):'',()=>open(b,r,day),b?'booked'+(b.paid?'':' unpaid'):''));
+    });
+  }
+}
+function open(b,room=0,day=iso(new Date())){
+  editing=b||null;$('form').reset();$('err').textContent='';
+  $('rooms').textContent='';data.rooms.forEach((n,i)=>{const l=el('label',' '+n),c=document.createElement('input');c.type='checkbox';c.value=i;c.checked=i===(b?b.room:room);l.prepend(c);$('rooms').append(l)});
+  const v=b?{...b,end:plus(b.start,b.nights)}:{start:day,end:plus(day,1)};
+  for(const k of ['start','end','name','phone','people','paid','memo'])$(k).value=v[k]??'';
+  $('del').hidden=!b;$('dlg').showModal();
+}
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const b={};for(const k of ['start','name','phone','people','paid','memo'])b[k]=$(k).value;
+  b.nights=Math.round((new Date($('end').value)-new Date(b.start))/864e5);
+  if(b.nights<1){$('err').textContent='나가는 날은 들어오는 날 다음부터 골라 주세요.';return}
+  const picked=[...$('rooms').querySelectorAll(':checked')].map(c=>+c.value);
+  if(!picked.length){$('err').textContent='어디를 쓰는지 골라 주세요.';return}
+  const end=plus(b.start,b.nights);
+  const clash=data.list.find(o=>o!==editing&&picked.includes(o.room)&&o.start<end&&b.start<plus(o.start,o.nights));
+  if(clash){$('err').textContent=`${data.rooms[clash.room]}에 이미 ${clash.name} 손님 예약(${clash.start} 들어옴, ${plus(clash.start,clash.nights)} 나감)이 있어요.`;return}
+  data.list=data.list.filter(o=>o!==editing).concat(picked.map((room,i)=>({...b,room,people:i?'':b.people,same:i>0||(!b.people&&!!editing?.same)})));store();draw();$('dlg').close();
+};
+$('del').onclick=()=>{if(confirm(editing.name+' 손님 예약을 지울까요?')){data.list=data.list.filter(o=>o!==editing);store();draw();$('dlg').close()}};
+$('start').onchange=()=>{const a=$('start').value;if(a&&$('end').value<=a)$('end').value=plus(a,1)};
+$('full').onclick=()=>{const d=document;d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen?.().catch(()=>alert('이 화면에서는 전체화면이 안 돼요.'))};
+$('anim').onclick=()=>{moving=!moving;sky()};
+$('close').onclick=()=>$('dlg').close();
+$('add').onclick=()=>open();
+$('prev').onclick=()=>{offset-=7;draw()};
+$('next').onclick=()=>{offset+=7;draw()};
+$('now').onclick=()=>{offset=0;draw()};
+$('more').onclick=()=>{data.rooms.push('새 칸');store();draw()};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download=`예약백업_${iso(new Date())}.json`;a.click()};
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.rooms)||!Array.isArray(d.list))throw 0;
+    if(confirm('지금 예약판을 담아 둔 것으로 바꿀까요?')){data=d;store();draw()}}
+  catch(x){alert('예약을 담아 둔 파일이 아니에요.')}
+  e.target.value='';
+};
+draw();
+
+function daily(){
+  const m={};
+  for(const b of data.list)for(let i=0;i<b.nights;i++){
+    const d=plus(b.start,i);m[d]??={date:d,rooms:0,people:0,unknownPeople:0};
+    m[d].rooms++;if(b.people)m[d].people+=+b.people;else if(!b.same)m[d].unknownPeople++;
+  }
+  return Object.values(m).sort((a,b)=>a.date.localeCompare(b.date));
+}
+$('ai').onclick=()=>{try{$('key').value=localStorage.getItem(KEY+'-key')||''}catch(e){}$('out').textContent='';$('aidlg').showModal()};
+$('aiclose').onclick=()=>$('aidlg').close();
+$('run').onclick=async()=>{
+  const key=$('key').value.trim(),out=$('out'),today=iso(new Date());
+  if(!key){out.textContent='AI 열쇠 글자를 넣어 주세요.';return}
+  try{localStorage.setItem(KEY+'-key',key)}catch(e){}
+  const all=daily(),past=all.filter(x=>x.date<today).slice(-400),future=all.filter(x=>x.date>=today&&x.date<=plus(today,13));
+  $('run').disabled=true;out.textContent='짐작하는 중이에요...';
+  try{
+    const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+      body:JSON.stringify({model:$('model').value.trim(),store:false,
+        input:`강원도의 펜션이다. 예약하는 곳 ${data.rooms.join(", ")}, 오늘은 ${today}. 오늘부터 14일간 날짜별 예상 손님 수를 할머니 할아버지가 알아듣기 쉬운 우리말로 짧게 알려줘. 마크다운은 쓰지 마. 이미 잡힌 예약, 과거 기록, 요일, 공휴일, 계절을 고려해. 목록에 없는 날짜는 예약 기록이 없는 날이다. 기록이 적으면 정확도가 낮다고 분명히 말해.\n과거: ${JSON.stringify(past)}\n잡힌 예약: ${JSON.stringify(future)}`})});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error?.message||r.status);
+    const text=(j.output||[]).flatMap(o=>o.content||[]).map(c=>c.text||'').join('');
+    out.textContent=text?text+'\n\n※ AI의 추측이라 실제와 다를 수 있어요.':'답을 받지 못했어요. 다시 눌러 주세요.';
+  }catch(e){out.textContent='짐작하지 못했어요. 가족에게 이 화면을 보여 주세요.\n'+e.message}
+  $('run').disabled=false;
+};
+</script>
+</body>
+</html>
